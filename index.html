@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hudson Valley Train Tracker</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg-deep:    #07101c;
+      --bg-dark:    #0c1624;
+      --bg-mid:     #111e30;
+      --bg-panel:   #0f1928;
+      --border:     #1c3554;
+      --border-hi:  #2a5080;
+      --accent:     #3a8ee8;
+      --accent-dim: #1d4878;
+      --text:       #d4e4f4;
+      --text-dim:   #5a80a8;
+      --text-muted: #384f68;
+      --green:      #3dd68c;
+      --orange:     #f07840;
+      --red:        #e84040;
+      --yellow:     #e8c040;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg-deep);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ─────────────────────────────────────────────────── */
+    .header {
+      background: linear-gradient(90deg, #091422, #0d1e34);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      z-index: 1000;
+    }
+    .header-left { display: flex; align-items: center; gap: 12px; }
+    .loco { font-size: 26px; line-height: 1; }
+    .header-title { font-size: 18px; font-weight: 700; color: #fff; letter-spacing: -.3px; }
+    .header-sub { font-size: 11px; color: var(--text-dim); margin-top: 1px; }
+    .header-right { display: flex; align-items: center; gap: 12px; }
+    .last-update { font-size: 11px; color: var(--text-dim); }
+
+    .btn {
+      background: var(--bg-mid);
+      border: 1px solid var(--border-hi);
+      color: var(--accent);
+      padding: 5px 13px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background .15s, color .15s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--accent-dim); color: #fff; }
+    .btn:disabled { opacity: .5; cursor: default; }
+
+    /* ── Location Bar ────────────────────────────────────────────── */
+    .loc-bar {
+      background: #090f1c;
+      border-bottom: 1px solid var(--border);
+      padding: 7px 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+      z-index: 999;
+    }
+    .loc-pin { font-size: 14px; flex-shrink: 0; }
+    .loc-input {
+      flex: 1;
+      max-width: 400px;
+      background: var(--bg-mid);
+      border: 1px solid var(--border-hi);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .loc-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(58,142,232,.15); }
+    .loc-input::placeholder { color: var(--text-muted); }
+    .loc-meta { font-size: 11px; color: var(--text-dim); flex: 1; }
+    .loc-meta.err { color: var(--red); }
+
+    /* ── Main Layout ─────────────────────────────────────────────── */
+    .main { display: flex; flex: 1; overflow: hidden; }
+    #map { flex: 1; z-index: 1; }
+
+    /* ── Sidebar ─────────────────────────────────────────────────── */
+    .sidebar {
+      width: 330px;
+      background: var(--bg-dark);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .sidebar-head {
+      padding: 13px 15px 11px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-panel);
+      flex-shrink: 0;
+    }
+    .sidebar-label {
+      font-size: 10px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .9px;
+      color: var(--text-dim);
+    }
+    .sidebar-count { font-size: 26px; font-weight: 700; color: #fff; margin-top: 2px; }
+    .sidebar-count small { font-size: 12px; font-weight: 400; color: var(--text-dim); }
+
+    .scroll { flex: 1; overflow-y: auto; padding: 10px 10px 20px; }
+    .scroll::-webkit-scrollbar { width: 4px; }
+    .scroll::-webkit-scrollbar-track { background: var(--bg-dark); }
+    .scroll::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 2px; }
+
+    /* ── Section labels ──────────────────────────────────────────── */
+    .sec-label {
+      font-size: 10px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .8px;
+      color: var(--text-muted);
+      padding: 10px 4px 6px;
+    }
+
+    /* ── Train Cards ─────────────────────────────────────────────── */
+    .card {
+      background: var(--bg-mid);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 12px;
+      margin-bottom: 7px;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .card:hover { background: #152030; border-color: var(--border-hi); }
+    .card.sel   { border-color: var(--accent); background: #0c1e33; }
+
+    .card-top { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+    .badge {
+      width: 38px; height: 38px;
+      border-radius: 8px;
+      background: #0d1f38; border: 1px solid var(--accent-dim);
+      color: var(--accent); font-size: 11px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; text-align: center; line-height: 1.2;
+    }
+    .card-info { flex: 1; min-width: 0; }
+    .card-route { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card-od { font-size: 11px; color: var(--text-dim); margin-top: 1px; }
+
+    .dir-chip { padding: 3px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; flex-shrink: 0; }
+    .dir-n { background: #0e2618; color: var(--green);  border: 1px solid #1a4028; }
+    .dir-s { background: #281608; color: var(--orange); border: 1px solid #402010; }
+    .dir-u { background: #1a1a28; color: #8888cc;       border: 1px solid #282838; }
+
+    .card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .cell { background: var(--bg-panel); border-radius: 6px; padding: 5px 8px; }
+    .cell.wide { grid-column: span 2; }
+    .cell-lbl { font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted); }
+    .cell-val { font-size: 12px; font-weight: 600; color: #b8d0e8; margin-top: 2px; }
+    .cell-val.green  { color: var(--green); }
+    .cell-val.orange { color: var(--orange); }
+    .cell-val.blue   { color: #6ab0f0; }
+    .cell-val.yellow { color: var(--yellow); }
+    .cell-val.muted  { color: var(--text-muted); }
+
+    /* ETA cell highlight when train is approaching */
+    .cell.eta-on {
+      background: #0a2018;
+      border: 1px solid #1a4028;
+    }
+
+    /* ── Info boxes ──────────────────────────────────────────────── */
+    .info-box { border-radius: 8px; padding: 10px 12px; margin-top: 6px; font-size: 11px; display: flex; gap: 8px; }
+    .info-box.freight { background: #181408; border: 1px solid #302808; color: #807040; }
+    .info-box.tip     { background: #081820; border: 1px solid var(--border); color: var(--text-dim); }
+
+    /* ── Empty / Loading ─────────────────────────────────────────── */
+    .placeholder { text-align: center; padding: 36px 16px; color: var(--text-dim); }
+    .spinner {
+      width: 34px; height: 34px;
+      border: 3px solid var(--border); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin .7s linear infinite;
+      margin: 0 auto 14px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Status Bar ──────────────────────────────────────────────── */
+    .statusbar {
+      background: #060d16; border-top: 1px solid var(--border);
+      padding: 5px 16px; display: flex; align-items: center;
+      justify-content: space-between; font-size: 10px; color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .live { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: blink 2s ease-in-out infinite; }
+    .dot.loading { background: var(--yellow); animation-duration: .4s; }
+    .dot.error   { background: var(--red); animation: none; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    /* ── Leaflet popup overrides ─────────────────────────────────── */
+    .leaflet-popup-content-wrapper {
+      background: #0c1a2c !important; border: 1px solid var(--border-hi) !important;
+      color: var(--text) !important; border-radius: 10px !important;
+      box-shadow: 0 6px 24px rgba(0,0,0,.7) !important;
+    }
+    .leaflet-popup-tip { background: #0c1a2c !important; }
+    .leaflet-popup-content { margin: 12px 14px !important; min-width: 220px; }
+    .popup-name  { font-size: 14px; font-weight: 700; color: #fff; }
+    .popup-route { font-size: 11px; color: var(--accent); margin: 2px 0 10px; }
+    .popup-grid  { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .p-cell { background: #111e30; border-radius: 5px; padding: 5px 7px; }
+    .p-lbl  { font-size: 9px; text-transform: uppercase; color: var(--text-muted); }
+    .p-val  { font-size: 12px; font-weight: 600; color: #b8d0e8; margin-top: 1px; }
+    .popup-next { margin-top: 7px; background: #0a1e14; border-radius: 6px; padding: 6px 8px; }
+    .popup-next .p-lbl { color: #1e4a30; }
+    .popup-next .p-val { color: var(--green); font-size: 13px; }
+    .popup-eta  { margin-top: 7px; background: #0a1e14; border: 1px solid #1a4028; border-radius: 6px; padding: 6px 8px; }
+    .popup-eta  .p-lbl { color: #1e5030; }
+    .popup-eta  .p-val { color: var(--green); font-size: 14px; font-weight: 700; }
+    .popup-eta.away { background: #111e30; border-color: var(--border); }
+    .popup-eta.away .p-lbl { color: var(--text-muted); }
+    .popup-eta.away .p-val { color: var(--text-muted); font-size: 12px; }
+
+    /* ── Mobile ──────────────────────────────────────────────────── */
+    @media (max-width: 700px) {
+      .sidebar { width: 100%; max-height: 42vh; border-left: none; border-top: 1px solid var(--border); }
+      .main { flex-direction: column; }
+      .header-sub, .loc-meta { display: none; }
+      .loc-input { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <div class="loco">🚂</div>
+    <div>
+      <div class="header-title">Hudson Valley Train Tracker</div>
+      <div class="header-sub">CSX Empire Corridor</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="last-update" id="lastUpdate">Connecting…</span>
+    <button class="btn" id="refreshBtn" onclick="doRefresh()">↻ Refresh</button>
+  </div>
+</div>
+
+<div class="loc-bar">
+  <span class="loc-pin">📍</span>
+  <input type="text" id="locInput" class="loc-input"
+    placeholder="42.3862, -73.7521  or  42°23′10″N 73°45′7″W"
+    onkeydown="if(event.key==='Enter') applyLocation()" />
+  <button class="btn" onclick="applyLocation()">Set Location</button>
+  <span class="loc-meta" id="locMeta"></span>
+</div>
+
+<div class="main">
+  <div id="map"></div>
+  <div class="sidebar">
+    <div class="sidebar-head">
+      <div class="sidebar-label" id="sidebarLabel">Amtrak trains nearby</div>
+      <div class="sidebar-count" id="countEl">— <small>loading…</small></div>
+    </div>
+    <div class="scroll" id="trainList">
+      <div class="placeholder"><div class="spinner"></div>Fetching train data…</div>
+    </div>
+  </div>
+</div>
+
+<div class="statusbar">
+  <div class="live">
+    <div class="dot loading" id="dot"></div>
+    <span id="statusMsg">Connecting to Amtrak data feed…</span>
+  </div>
+  <span>Data: Amtraker.com · Map: CARTO/OpenStreetMap · Freight: not publicly tracked</span>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  Config
+// ═══════════════════════════════════════════════════════════════
+let HOME      = { lat: 42.3862, lon: -73.7521, name: 'Stuyvesant, NY' };
+const RADIUS_MI = 80;
+const REFRESH_S = 60;
+const API_URL   = 'https://api-v3.amtraker.com/v3/trains';
+
+// ═══════════════════════════════════════════════════════════════
+//  Map — CartoDB Voyager (light)
+// ═══════════════════════════════════════════════════════════════
+const map = L.map('map', { center: [HOME.lat, HOME.lon], zoom: 9 });
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
+  subdomains: 'abcd', maxZoom: 19
+}).addTo(map);
+
+// Home marker
+const homeIcon = L.divIcon({
+  html: `<div style="width:16px;height:16px;background:#e84040;border:3px solid #fff;
+         border-radius:50%;box-shadow:0 0 0 2px #e84040,0 2px 8px rgba(0,0,0,.4)"></div>`,
+  iconSize: [16, 16], iconAnchor: [8, 8], className: ''
+});
+let homeMarker = L.marker([HOME.lat, HOME.lon], { icon: homeIcon, zIndexOffset: 1000 })
+  .addTo(map)
+  .bindPopup(homePopupHtml());
+
+// Radius ring
+let radiusCircle = L.circle([HOME.lat, HOME.lon], {
+  radius: RADIUS_MI * 1609.34,
+  color: '#2a6090', fillColor: '#1a4060', fillOpacity: .06, weight: 1.5, dashArray: '6 6'
+}).addTo(map);
+
+// ═══════════════════════════════════════════════════════════════
+//  Location helpers
+// ═══════════════════════════════════════════════════════════════
+function homePopupHtml() {
+  return `<div class="popup-name">📍 Home Location</div>
+          <div class="popup-route">${HOME.name}</div>
+          <div style="font-size:11px;color:#5a80a8;margin-top:4px">
+            ${HOME.lat.toFixed(5)}°, ${HOME.lon.toFixed(5)}°
+          </div>`;
+}
+
+function fmtHome() {
+  const la = Math.abs(HOME.lat).toFixed(4), lo = Math.abs(HOME.lon).toFixed(4);
+  return `${la}°${HOME.lat >= 0 ? 'N' : 'S'}, ${lo}°${HOME.lon >= 0 ? 'E' : 'W'} · ${HOME.name}`;
+}
+
+// Parse decimal or DMS coordinate string → {lat, lon} or null
+function parseCoords(raw) {
+  const s = raw.trim().replace(/['']/g, "'").replace(/[""]/g, '"');
+
+  // Decimal: "42.3862, -73.7521"
+  let m = s.match(/^(-?\d{1,3}(?:\.\d+)?)[,\s]+(-?\d{1,3}(?:\.\d+)?)$/);
+  if (m) {
+    const lat = +m[1], lon = +m[2];
+    if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) return { lat, lon };
+  }
+
+  // Decimal with hemisphere: "42.3862°N, 73.7521°W"
+  m = s.match(/^(\d{1,3}(?:\.\d+)?)\s*°?\s*([NS])[,\s]+(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])$/i);
+  if (m) {
+    let lat = +m[1], lon = +m[3];
+    if (/S/i.test(m[2])) lat = -lat;
+    if (/W/i.test(m[4])) lon = -lon;
+    return { lat, lon };
+  }
+
+  // DMS: "42°23'10"N, 73°45'7"W" (flexible separators)
+  const dmsRe = /(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['\u2019]\s*(\d{1,2}(?:\.\d+)?)\s*["\u201d]?\s*([NS])[,;\s]+(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['\u2019]\s*(\d{1,2}(?:\.\d+)?)\s*["\u201d]?\s*([EW])/i;
+  m = s.match(dmsRe);
+  if (m) {
+    let lat = +m[1] + +m[2] / 60 + +m[3] / 3600;
+    let lon = +m[5] + +m[6] / 60 + +m[7] / 3600;
+    if (/S/i.test(m[4])) lat = -lat;
+    if (/W/i.test(m[8])) lon = -lon;
+    return { lat, lon };
+  }
+
+  return null;
+}
+
+function applyLocation() {
+  const raw = document.getElementById('locInput').value.trim();
+  if (!raw) return;
+
+  const coords = parseCoords(raw);
+  const meta   = document.getElementById('locMeta');
+
+  if (!coords) {
+    meta.textContent = '⚠ Unrecognised format. Try: 42.3862, -73.7521  or  42°23′10″N 73°45′7″W';
+    meta.className   = 'loc-meta err';
+    setTimeout(() => { meta.textContent = fmtHome(); meta.className = 'loc-meta'; }, 4000);
+    return;
+  }
+
+  HOME = { lat: coords.lat, lon: coords.lon, name: `${Math.abs(coords.lat).toFixed(4)}°${coords.lat>=0?'N':'S'}, ${Math.abs(coords.lon).toFixed(4)}°${coords.lon>=0?'E':'W'}` };
+
+  homeMarker.setLatLng([HOME.lat, HOME.lon]);
+  homeMarker.setPopupContent(homePopupHtml());
+  radiusCircle.setLatLng([HOME.lat, HOME.lon]);
+  map.setView([HOME.lat, HOME.lon], map.getZoom());
+
+  meta.textContent = fmtHome();
+  meta.className   = 'loc-meta';
+  document.getElementById('locInput').value = '';
+  document.getElementById('sidebarLabel').textContent = `Amtrak trains near ${HOME.name}`;
+
+  doRefresh();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Geo helpers
+// ═══════════════════════════════════════════════════════════════
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 3958.8, r = Math.PI / 180;
+  const a = Math.sin((lat2-lat1)*r/2)**2 +
+            Math.cos(lat1*r)*Math.cos(lat2*r)*Math.sin((lon2-lon1)*r/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function calcBearing(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180;
+  const dLon = (lon2 - lon1) * r;
+  const la1 = lat1 * r, la2 = lat2 * r;
+  const y = Math.sin(dLon) * Math.cos(la2);
+  const x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dLon);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+
+function compassDeg(h) {
+  return { N:0, NNE:22.5, NE:45, ENE:67.5, E:90, ESE:112.5, SE:135, SSE:157.5,
+           S:180, SSW:202.5, SW:225, WSW:247.5, W:270, WNW:292.5, NW:315, NNW:337.5 }[h?.toUpperCase()] ?? 0;
+}
+
+function isNorth(heading) {
+  if (!heading) return null;
+  const h = heading.toUpperCase();
+  if (/^N/.test(h)) return true;
+  if (/^S/.test(h)) return false;
+  return null;
+}
+
+function northByNum(num) {
+  const n = parseInt(num);
+  return isNaN(n) ? null : n % 2 === 1;
+}
+
+function directionOf(train) {
+  const byHeading = isNorth(train.heading);
+  return byHeading !== null ? byHeading : northByNum(train.trainNum);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ETA calculation
+// ═══════════════════════════════════════════════════════════════
+function calcETA(train) {
+  const speed = train.velocity;
+  if (!speed || speed < 5) return null; // stopped / no GPS velocity
+
+  // Determine heading in degrees
+  let headingDeg;
+  if (train.heading) {
+    headingDeg = compassDeg(train.heading);
+  } else {
+    const nb = northByNum(train.trainNum);
+    if (nb === null) return null;
+    headingDeg = nb ? 0 : 180; // fallback: odd=north, even=south
+  }
+
+  // Angle between train heading and bearing toward home
+  const bearingHome = calcBearing(train.lat, train.lon, HOME.lat, HOME.lon);
+  const angleDiff   = Math.abs(((bearingHome - headingDeg + 180) % 360) - 180);
+
+  if (angleDiff > 90) return { label: 'Moving away', cls: 'muted', approaching: false };
+
+  const hours = train._dist / speed;
+  const mins  = Math.round(hours * 60);
+  if (mins < 2)  return { label: 'Arriving now!', cls: 'green', approaching: true };
+  if (mins < 60) return { label: `~${mins} min`,   cls: 'green', approaching: true };
+  const h = Math.floor(hours), m = Math.round((hours - h) * 60);
+  return { label: `~${h}h ${m}m`, cls: 'green', approaching: true };
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Other data helpers
+// ═══════════════════════════════════════════════════════════════
+function fmtDelay(mins) {
+  if (mins == null) return null;
+  if (mins === 0)   return { label: 'On Time', cls: 'green' };
+  if (mins > 0)     return { label: `+${mins} min`, cls: 'orange' };
+  return { label: `${Math.abs(mins)} min early`, cls: 'blue' };
+}
+
+function fmtSpd(v) { return v != null ? `${Math.round(v)} mph` : '—'; }
+
+function nextStop(train) {
+  const stns = train.stations;
+  if (!Array.isArray(stns) || !stns.length) return null;
+  const now = Date.now();
+  for (const s of stns) {
+    const t = s.arr ?? s.dep ?? s.schArr ?? s.schDep;
+    if (t && new Date(t) > now) return s;
+  }
+  return null;
+}
+
+function firstDelay(train) {
+  const stns = train.stations;
+  if (!Array.isArray(stns)) return null;
+  for (const s of [...stns].reverse()) {
+    if (s.postArr != null) return s.postArr;
+    if (s.postDep != null) return s.postDep;
+  }
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Train icon
+// ═══════════════════════════════════════════════════════════════
+function trainIcon(train, sel) {
+  const nb     = directionOf(train);
+  const col    = nb === true ? '#1db060' : nb === false ? '#d05020' : '#4060a0';
+  const deg    = compassDeg(train.heading);
+  const border = sel ? '#3a8ee8' : '#1d4878';
+  const bg     = sel ? '#0c2040' : '#0b1824';
+  const shadow = sel ? '0 0 14px rgba(58,142,232,.5)' : '0 2px 10px rgba(0,0,0,.6)';
+
+  return L.divIcon({
+    html: `<div style="position:relative;width:40px;height:40px;display:flex;align-items:center;justify-content:center">
+             <div style="position:absolute;width:0;height:0;top:50%;left:50%;
+               transform:translate(-50%,-50%) rotate(${deg}deg) translateY(-16px);
+               border-left:4px solid transparent;border-right:4px solid transparent;
+               border-bottom:10px solid ${col}"></div>
+             <div style="width:28px;height:28px;background:${bg};border:2px solid ${border};
+               border-radius:50%;display:flex;align-items:center;justify-content:center;
+               font-size:14px;box-shadow:${shadow};position:relative;z-index:2">🚂</div>
+           </div>`,
+    iconSize: [40, 40], iconAnchor: [20, 20], className: ''
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Popup HTML
+// ═══════════════════════════════════════════════════════════════
+function popupHtml(t) {
+  const nb  = directionOf(t);
+  const dir = nb === true ? '↑ Northbound' : nb === false ? '↓ Southbound' : t.heading || '?';
+  const ns  = nextStop(t);
+  const dl  = fmtDelay(firstDelay(t));
+  const eta = calcETA(t);
+
+  return `
+    <div class="popup-name">Train ${t.trainNum}</div>
+    <div class="popup-route">${t.routeName || 'Amtrak'} &middot; ${dir}</div>
+    <div class="popup-grid">
+      <div class="p-cell"><div class="p-lbl">Speed</div><div class="p-val">${fmtSpd(t.velocity)}</div></div>
+      <div class="p-cell"><div class="p-lbl">Distance</div><div class="p-val">${Math.round(t._dist)} mi</div></div>
+      <div class="p-cell"><div class="p-lbl">Origin</div><div class="p-val">${t.origCode||'—'}</div></div>
+      <div class="p-cell"><div class="p-lbl">Destination</div><div class="p-val">${t.destCode||'—'}</div></div>
+      ${dl ? `<div class="p-cell" style="grid-column:span 2"><div class="p-lbl">Status</div>
+              <div class="p-val ${dl.cls}">${dl.label}</div></div>` : ''}
+    </div>
+    ${ns  ? `<div class="popup-next"><div class="p-lbl">Next stop</div>
+             <div class="p-val">${ns.name || ns.stationName || ns.code || '—'}</div></div>` : ''}
+    ${eta ? `<div class="popup-eta${eta.approaching ? '' : ' away'}">
+             <div class="p-lbl">⏱ ETA to your location</div>
+             <div class="p-val">${eta.label}</div></div>` : ''}
+  `;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  State
+// ═══════════════════════════════════════════════════════════════
+let markers   = {};
+let selNum    = null;
+let lastData  = [];
+let countdown = REFRESH_S;
+let cdTimer   = null;
+let fetching  = false;
+
+// ═══════════════════════════════════════════════════════════════
+//  Map update
+// ═══════════════════════════════════════════════════════════════
+function updateMap(trains) {
+  const active = new Set(trains.map(t => t.trainNum));
+  for (const [n, m] of Object.entries(markers)) {
+    if (!active.has(n)) { map.removeLayer(m); delete markers[n]; }
+  }
+  for (const t of trains) {
+    const n   = t.trainNum;
+    const sel = n === selNum;
+    const ico = trainIcon(t, sel);
+    if (markers[n]) {
+      markers[n].setLatLng([t.lat, t.lon]);
+      markers[n].setIcon(ico);
+      markers[n].getPopup()?.setContent(popupHtml(t));
+    } else {
+      const m = L.marker([t.lat, t.lon], { icon: ico })
+        .addTo(map).bindPopup(popupHtml(t), { maxWidth: 280 });
+      m.on('click', () => selectTrain(n, trains));
+      markers[n] = m;
+    }
+  }
+}
+
+function selectTrain(num, trains) {
+  selNum = num === selNum ? null : num;
+  for (const t of trains) {
+    if (markers[t.trainNum]) markers[t.trainNum].setIcon(trainIcon(t, t.trainNum === selNum));
+  }
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('sel', c.dataset.num === selNum));
+  if (selNum) {
+    const t = trains.find(x => x.trainNum === selNum);
+    if (t) { map.panTo([t.lat, t.lon]); markers[selNum]?.openPopup(); }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Sidebar card
+// ═══════════════════════════════════════════════════════════════
+function cardHtml(t) {
+  const nb   = directionOf(t);
+  const dCls = nb === true ? 'dir-n' : nb === false ? 'dir-s' : 'dir-u';
+  const dLbl = nb === true ? '↑ North' : nb === false ? '↓ South' : (t.heading || '?');
+  const ns   = nextStop(t);
+  const dl   = fmtDelay(firstDelay(t));
+  const eta  = calcETA(t);
+  const sel  = t.trainNum === selNum ? ' sel' : '';
+
+  return `<div class="card${sel}" data-num="${t.trainNum}">
+    <div class="card-top">
+      <div class="badge">${t.trainNum}</div>
+      <div class="card-info">
+        <div class="card-route">${t.routeName || 'Amtrak'}</div>
+        <div class="card-od">${t.origCode||'?'} → ${t.destCode||'?'}</div>
+      </div>
+      <span class="dir-chip ${dCls}">${dLbl}</span>
+    </div>
+    <div class="card-grid">
+      <div class="cell">
+        <div class="cell-lbl">Distance</div>
+        <div class="cell-val">${Math.round(t._dist)} mi</div>
+      </div>
+      <div class="cell">
+        <div class="cell-lbl">Speed</div>
+        <div class="cell-val blue">${fmtSpd(t.velocity)}</div>
+      </div>
+      ${eta ? `<div class="cell wide${eta.approaching ? ' eta-on' : ''}">
+        <div class="cell-lbl">⏱ ETA to your location</div>
+        <div class="cell-val ${eta.cls}">${eta.label}</div>
+      </div>` : ''}
+      ${ns ? `<div class="cell wide">
+        <div class="cell-lbl">Next stop</div>
+        <div class="cell-val green">${ns.name || ns.stationName || ns.code || '—'}</div>
+      </div>` : ''}
+      ${dl ? `<div class="cell wide">
+        <div class="cell-lbl">Status</div>
+        <div class="cell-val ${dl.cls}">${dl.label}</div>
+      </div>` : ''}
+    </div>
+  </div>`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Sidebar render
+// ═══════════════════════════════════════════════════════════════
+function renderSidebar(trains) {
+  const el    = document.getElementById('trainList');
+  const cntEl = document.getElementById('countEl');
+
+  cntEl.innerHTML = `${trains.length} <small>${trains.length === 1 ? 'train' : 'trains'} nearby</small>`;
+
+  if (!trains.length) {
+    el.innerHTML = `
+      <div class="placeholder">
+        <div style="font-size:36px;margin-bottom:10px">🛤️</div>
+        No Amtrak trains within ${RADIUS_MI} miles right now.<br>
+        <span style="font-size:11px;color:var(--text-muted)">
+          Next refresh in <span id="cd">${countdown}</span>s</span>
+      </div>
+      <div class="info-box freight">
+        <span>⚠️</span>
+        <span>CSX freight trains also use this corridor but no real-time public tracking data exists for freight.</span>
+      </div>
+      <div class="info-box tip">
+        <span>💡</span>
+        <span>Odd train numbers travel northbound; even travel southbound.</span>
+      </div>`;
+    return;
+  }
+
+  const close = trains.filter(t => t._dist < 20);
+  const far   = trains.filter(t => t._dist >= 20);
+  let html = '';
+
+  if (close.length) {
+    html += `<div class="sec-label">● Near Now — within 20 miles</div>`;
+    html += close.map(cardHtml).join('');
+  }
+  if (far.length) {
+    html += `<div class="sec-label">◎ In Range — 20–${RADIUS_MI} miles</div>`;
+    html += far.map(cardHtml).join('');
+  }
+  html += `
+    <div class="info-box freight">
+      <span>⚠️</span>
+      <span>CSX freight trains also use this corridor but no real-time public tracking data exists.</span>
+    </div>
+    <div style="text-align:center;font-size:10px;color:var(--text-muted);padding:10px 0 4px">
+      Auto-refresh in <span id="cd">${countdown}</span>s
+    </div>`;
+
+  el.innerHTML = html;
+  el.querySelectorAll('.card').forEach(c =>
+    c.addEventListener('click', () => selectTrain(c.dataset.num, trains)));
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Status helpers
+// ═══════════════════════════════════════════════════════════════
+function setStatus(state, msg) {
+  document.getElementById('dot').className = `dot ${state}`;
+  document.getElementById('statusMsg').textContent = msg;
+}
+function setLastUpdate() {
+  document.getElementById('lastUpdate').textContent =
+    'Updated ' + new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Fetch
+// ═══════════════════════════════════════════════════════════════
+async function fetchAndRender() {
+  if (fetching) return;
+  fetching = true;
+  setStatus('loading', 'Fetching live Amtrak positions…');
+  document.getElementById('refreshBtn').disabled = true;
+
+  try {
+    const res  = await fetch(API_URL, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    const nearby = [];
+    for (const list of Object.values(data)) {
+      for (const t of (Array.isArray(list) ? list : [list])) {
+        if (!t.lat || !t.lon) continue;
+        const d = haversine(HOME.lat, HOME.lon, t.lat, t.lon);
+        if (d <= RADIUS_MI) nearby.push({ ...t, _dist: d });
+      }
+    }
+    nearby.sort((a, b) => a._dist - b._dist);
+    lastData = nearby;
+
+    setLastUpdate();
+    setStatus('', `Live · ${nearby.length} Amtrak train${nearby.length !== 1 ? 's' : ''} within ${RADIUS_MI} mi`);
+  } catch (err) {
+    console.error(err);
+    setStatus('error', `Error: ${err.message}`);
+  } finally {
+    fetching = false;
+    document.getElementById('refreshBtn').disabled = false;
+  }
+
+  updateMap(lastData);
+  renderSidebar(lastData);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  Countdown
+// ═══════════════════════════════════════════════════════════════
+function startCountdown() {
+  clearInterval(cdTimer);
+  countdown = REFRESH_S;
+  cdTimer = setInterval(() => {
+    countdown = Math.max(0, countdown - 1);
+    const el = document.getElementById('cd');
+    if (el) el.textContent = countdown;
+    if (countdown === 0) { fetchAndRender(); countdown = REFRESH_S; }
+  }, 1000);
+}
+
+function doRefresh() { fetchAndRender(); startCountdown(); }
+
+// ═══════════════════════════════════════════════════════════════
+//  Routes legend (bottom-left)
+// ═══════════════════════════════════════════════════════════════
+const legend = L.control({ position: 'bottomleft' });
+legend.onAdd = () => {
+  const d = L.DomUtil.create('div');
+  d.style.cssText = `background:#0c1624ee;border:1px solid #1c3554;border-radius:9px;
+    padding:10px 13px;font-size:11px;color:#5a80a8;max-width:220px;backdrop-filter:blur(4px)`;
+  d.innerHTML = `
+    <div style="font-weight:700;color:#8aafcf;margin-bottom:7px;font-size:12px">Corridor Routes</div>
+    <div style="margin-bottom:3px"><span style="color:#4a9ae0">●</span> Empire Service (NYP–ALB–BFX)</div>
+    <div style="margin-bottom:3px"><span style="color:#4a9ae0">●</span> Lake Shore Limited (NYP–CHI)</div>
+    <div style="margin-bottom:3px"><span style="color:#4a9ae0">●</span> Maple Leaf (NYP–TOR)</div>
+    <div style="margin-bottom:3px"><span style="color:#4a9ae0">●</span> Adirondack (NYP–MTR)</div>
+    <div style="margin-bottom:3px"><span style="color:#807040">●</span> CSX Freight (no tracking)</div>
+    <div style="margin-top:8px;font-size:10px;color:#384f68">
+      <span style="color:#1db060">▲</span> green = northbound &nbsp;
+      <span style="color:#d05020">▲</span> orange = southbound
+    </div>`;
+  return d;
+};
+legend.addTo(map);
+
+// ═══════════════════════════════════════════════════════════════
+//  Boot
+// ═══════════════════════════════════════════════════════════════
+document.getElementById('locMeta').textContent = fmtHome();
+document.getElementById('sidebarLabel').textContent = `Amtrak trains near ${HOME.name}`;
+fetchAndRender();
+startCountdown();
+</script>
+</body>
+</html>
